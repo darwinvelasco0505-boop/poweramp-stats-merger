@@ -4,7 +4,7 @@ A free, browser-based utility for combining playback statistics from two or more
 
 Built for Poweramp users who changed phones or reinstalled the app and want to combine an older listening history with their current library.
 
-**Deployment:** GitHub Pages can serve this repository as a static site by selecting the `main` branch and `/ (root)` in repository Pages settings.
+**Live app:** https://darwinvelasco0505-boop.github.io/poweramp-stats-merger/
 
 ## Privacy
 
@@ -31,7 +31,7 @@ Built for Poweramp users who changed phones or reinstalled the app and want to c
 ## How to use
 
 1. Export the backups you want to merge from Poweramp (**Settings > Export Settings/Data**).
-2. Open `index.html` locally or use the GitHub Pages deployment URL after Pages is enabled.
+2. Open the [Poweramp Stats Merger web app](https://darwinvelasco0505-boop.github.io/poweramp-stats-merger/).
 3. Select the **current backup** as the base and add the older backups as sources.
 4. Choose the play, rating, timestamp, and track-matching rules.
 5. Review the before/after preview and, if needed, export the CSV diff.
