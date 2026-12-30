@@ -1,0 +1,2118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Poweramp Stats Merger — Merge .poweramp-backup Statistics Locally</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js"></script>
+  <style>
+    :root {
+      --bg: #0b0f14;
+      --surface-1: #121821;
+      --surface-2: #19222e;
+      --surface-3: #202c3b;
+      --border: #253244;
+      --border-strong: #33455e;
+      --text: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      --emerald: #10b981;
+      --emerald-light: #34d399;
+      --emerald-dim: rgba(16, 185, 129, 0.14);
+      --emerald-border: rgba(52, 211, 153, 0.35);
+      --amber: #f59e0b;
+      --amber-dim: rgba(245, 158, 11, 0.14);
+      --amber-border: rgba(245, 158, 11, 0.35);
+      --cyan: #38bdf8;
+      --cyan-dim: rgba(56, 189, 248, 0.14);
+      --rose: #f43f5e;
+      --rose-dim: rgba(244, 63, 94, 0.14);
+      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --radius-lg: 18px;
+      --radius-md: 12px;
+      --radius-sm: 8px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: var(--font);
+      line-height: 1.5;
+      min-height: 100vh;
+      overflow-x: hidden;
+      -webkit-tap-highlight-color: transparent;
+    }
+    body {
+      background-image:
+        radial-gradient(at 15% 0%, rgba(16, 185, 129, 0.09) 0px, transparent 42%),
+        radial-gradient(at 85% 5%, rgba(56, 189, 248, 0.07) 0px, transparent 40%);
+      padding-bottom: 48px;
+    }
+
+    .hidden { display: none !important; }
+    .container { max-width: 960px; margin: 0 auto; padding: 0 16px; }
+
+    /* Error Banner */
+    .error-banner {
+      position: fixed;
+      top: 68px;
+      left: 16px;
+      right: 16px;
+      max-width: 600px;
+      margin: 0 auto;
+      z-index: 100;
+      background: #2b0d14;
+      border: 1px solid var(--rose);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
+    }
+    .error-banner-title { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: #fda4af; }
+    .error-banner-msg { font-size: 13px; color: #ffe4e6; margin-top: 2px; word-break: break-word; }
+
+    /* Header */
+    .app-header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(11, 15, 20, 0.9);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+    }
+    .header-inner {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 11px; }
+    .brand-logo {
+      width: 38px;
+      height: 38px;
+      border-radius: 11px;
+      background: linear-gradient(135deg, var(--emerald), #059669);
+      color: #04150e;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 900;
+      font-size: 18px;
+      flex-shrink: 0;
+      box-shadow: 0 4px 14px rgba(16, 185, 129, 0.3);
+    }
+    .brand-name { font-size: 16px; font-weight: 800; letter-spacing: -0.02em; color: var(--text); }
+    .trust-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--emerald-light);
+      margin-top: 1px;
+    }
+    .trust-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--emerald-light); }
+
+    .lang-toggle {
+      display: inline-flex;
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 3px;
+      gap: 2px;
+    }
+    .lang-btn {
+      background: transparent;
+      color: var(--text-secondary);
+      border: none;
+      border-radius: 7px;
+      padding: 5px 11px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .lang-btn.active { background: var(--emerald); color: #04150e; }
+
+    /* Buttons & Inputs */
+    button {
+      font-family: var(--font);
+      cursor: pointer;
+      border: none;
+      outline: none;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease, opacity 0.15s ease;
+    }
+    button:active:not(:disabled) { transform: scale(0.985); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    input[type="text"], select {
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 13px;
+      outline: none;
+      width: 100%;
+    }
+    input[type="text"]:focus, select:focus { border-color: var(--emerald); }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      font-weight: 700;
+      font-size: 13px;
+      padding: 10px 16px;
+      border-radius: 11px;
+      white-space: nowrap;
+    }
+    .btn-primary { background: var(--emerald); color: #04150e; }
+    .btn-primary:hover:not(:disabled) { background: var(--emerald-light); }
+    .btn-secondary { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
+    .btn-secondary:hover:not(:disabled) { background: var(--surface-3); border-color: var(--border-strong); }
+    .btn-ghost { background: transparent; color: var(--text-secondary); border: 1px solid var(--border); }
+    .btn-ghost:hover:not(:disabled) { color: var(--text); border-color: var(--border-strong); background: var(--surface-1); }
+    .btn-danger-ghost { background: var(--rose-dim); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.3); }
+    .btn-danger-ghost:hover:not(:disabled) { background: rgba(244, 63, 94, 0.25); }
+    .btn-sm { padding: 7px 11px; font-size: 12px; border-radius: 9px; }
+    .btn-lg { padding: 13px 20px; font-size: 14px; border-radius: 12px; }
+
+    /* Hero */
+    .hero {
+      padding: 28px 0 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .hero-top {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .hero h1 {
+      font-size: 26px;
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      line-height: 1.2;
+      max-width: 640px;
+    }
+    .hero h1 span { color: var(--emerald-light); }
+    .hero-desc {
+      font-size: 14px;
+      color: var(--text-secondary);
+      max-width: 640px;
+      margin-top: 6px;
+    }
+
+    /* Cards */
+    .panel {
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 18px;
+      margin-bottom: 18px;
+    }
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .panel-title { font-size: 15px; font-weight: 800; color: var(--text); display: flex; align-items: center; gap: 8px; }
+    .panel-sub { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+
+    /* Upload Grid */
+    .upload-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+    @media (min-width: 720px) {
+      .upload-grid { grid-template-columns: 1fr 1fr; }
+      .hero h1 { font-size: 32px; }
+    }
+
+    .backup-card {
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      transition: border-color 0.15s ease;
+    }
+    .backup-card.base-card.loaded { border-color: var(--emerald-border); }
+    .backup-card.old-card.loaded { border-color: var(--amber-border); }
+
+    .card-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .badge-emerald { background: var(--emerald-dim); color: var(--emerald-light); border: 1px solid var(--emerald-border); }
+    .badge-amber { background: var(--amber-dim); color: var(--amber); border: 1px solid var(--amber-border); }
+    .badge-cyan { background: var(--cyan-dim); color: var(--cyan); border: 1px solid rgba(56, 189, 248, 0.35); }
+    .badge-neutral { background: var(--surface-2); color: var(--text-secondary); border: 1px solid var(--border); }
+
+    .dropzone {
+      background: var(--bg);
+      border: 1.5px dashed var(--border-strong);
+      border-radius: var(--radius-md);
+      padding: 20px 14px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .dropzone:hover, .dropzone.dragover {
+      border-color: var(--emerald);
+      background: rgba(16, 185, 129, 0.05);
+    }
+    .dropzone-icon { font-size: 24px; margin-bottom: 6px; }
+    .dropzone-text { font-size: 13px; font-weight: 700; color: var(--text); }
+    .dropzone-hint { font-size: 11px; color: var(--text-muted); margin-top: 3px; }
+
+    .file-meta-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .file-meta-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+    .file-name { font-size: 13px; font-weight: 700; font-family: var(--mono); color: var(--text); word-break: break-all; }
+    .file-size { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+    .file-stats-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+    .file-stats-row strong { color: var(--text); }
+
+    .secondary-list { display: flex; flex-direction: column; gap: 10px; }
+
+    /* Progress Bar */
+    .progress-panel {
+      background: var(--surface-1);
+      border: 1px solid var(--emerald-border);
+      border-radius: var(--radius-md);
+      padding: 12px 16px;
+      margin-bottom: 18px;
+    }
+    .progress-top { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; margin-bottom: 7px; }
+    .progress-track { height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+    .progress-fill { height: 100%; background: var(--emerald); width: 0%; transition: width 0.2s ease; }
+
+    /* Rules Grid */
+    .rules-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 14px;
+    }
+    @media (min-width: 640px) {
+      .rules-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+    .rule-field { display: flex; flex-direction: column; gap: 6px; }
+    .rule-label { font-size: 12px; font-weight: 700; color: var(--text-secondary); }
+    .rule-checkbox-wrap {
+      grid-column: 1 / -1;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      display: flex;
+      align-items: flex-start;
+      gap: 11px;
+      cursor: pointer;
+    }
+    .rule-checkbox-wrap input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      margin-top: 2px;
+      accent-color: var(--emerald);
+      flex-shrink: 0;
+      cursor: pointer;
+    }
+    .rule-checkbox-title { font-size: 13px; font-weight: 700; color: var(--text); }
+    .rule-checkbox-hint { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+
+    /* CTA Bar */
+    .cta-bar {
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.12), rgba(18, 24, 33, 0.95));
+      border: 1px solid var(--emerald-border);
+      border-radius: var(--radius-lg);
+      padding: 16px 18px;
+      margin-bottom: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .cta-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+    /* KPI Grid */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    @media (min-width: 640px) {
+      .kpi-grid { grid-template-columns: repeat(4, 1fr); }
+    }
+    .kpi-card {
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 14px;
+    }
+    .kpi-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary); }
+    .kpi-value { font-size: 26px; font-weight: 800; margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .kpi-sub { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+
+    /* Diff Table Controls */
+    .table-controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .filter-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pill-btn {
+      background: var(--surface-2);
+      color: var(--text-secondary);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .pill-btn.active { background: var(--emerald-dim); color: var(--emerald-light); border-color: var(--emerald-border); }
+    .pill-count {
+      font-size: 11px;
+      background: rgba(0, 0, 0, 0.25);
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-family: var(--mono);
+    }
+    .search-box { width: 100%; max-width: 280px; }
+
+    /* Diff Table */
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: var(--bg);
+    }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
+    th {
+      background: var(--surface-2);
+      color: var(--text-secondary);
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding: 11px 12px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    td {
+      padding: 11px 12px;
+      border-bottom: 1px solid rgba(37, 50, 68, 0.6);
+      vertical-align: middle;
+    }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: rgba(255, 255, 255, 0.02); }
+    .track-title { font-weight: 700; color: var(--text); word-break: break-word; }
+    .track-folder { font-size: 11px; color: var(--text-muted); font-family: var(--mono); margin-top: 2px; word-break: break-all; }
+    .diff-plays { font-family: var(--mono); font-size: 12px; white-space: nowrap; }
+    .diff-old { color: var(--text-secondary); }
+    .diff-add { color: var(--amber); font-weight: 700; }
+    .diff-arrow { color: var(--text-muted); margin: 0 4px; }
+    .diff-new { color: var(--emerald-light); font-weight: 800; }
+    .diff-rating { font-family: var(--mono); font-size: 12px; color: var(--amber); white-space: nowrap; }
+
+    .show-more-wrap { text-align: center; padding: 14px 0 4px; }
+
+    /* Accordion */
+    details.accordion {
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      margin-bottom: 18px;
+    }
+    details.accordion summary {
+      padding: 16px 18px;
+      font-size: 14px;
+      font-weight: 800;
+      color: var(--text);
+      cursor: pointer;
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    details.accordion summary::-webkit-details-marker { display: none; }
+    details.accordion summary::after { content: "▾"; color: var(--text-secondary); font-size: 16px; transition: transform 0.2s ease; }
+    details.accordion[open] summary::after { transform: rotate(180deg); }
+    .accordion-body {
+      padding: 0 18px 18px;
+      font-size: 13px;
+      color: var(--text-secondary);
+      border-top: 1px solid var(--border);
+      padding-top: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .accordion-body code {
+      font-family: var(--mono);
+      font-size: 12px;
+      background: var(--surface-2);
+      color: var(--emerald-light);
+      padding: 2px 6px;
+      border-radius: 5px;
+    }
+
+    /* Footer */
+    .app-footer {
+      text-align: center;
+      padding: 20px 16px 8px;
+      font-size: 12px;
+      color: var(--text-muted);
+      border-top: 1px solid var(--border);
+      margin-top: 24px;
+    }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      background: rgba(5, 8, 12, 0.82);
+      backdrop-filter: blur(5px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-box {
+      width: 100%;
+      max-width: 500px;
+      max-height: 90vh;
+      overflow-y: auto;
+      background: var(--surface-1);
+      border: 1px solid var(--emerald-border);
+      border-radius: var(--radius-lg);
+      padding: 22px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75);
+    }
+    .checklist {
+      background: var(--amber-dim);
+      border: 1px solid var(--amber-border);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+      margin: 14px 0 18px;
+    }
+    .checklist-title { font-size: 13px; font-weight: 800; color: var(--amber); margin-bottom: 8px; }
+    .checklist ol { padding-left: 18px; font-size: 13px; color: #fef3c7; display: flex; flex-direction: column; gap: 6px; }
+
+    /* Toast */
+    .toast-wrap {
+      position: fixed;
+      bottom: 20px;
+      left: 16px;
+      right: 16px;
+      max-width: 420px;
+      margin: 0 auto;
+      z-index: 110;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .toast-item {
+      pointer-events: auto;
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+      padding: 11px 14px;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+    }
+    .toast-success { background: #06281c; border-color: var(--emerald-border); color: #a7f3d0; }
+    .toast-warning { background: #2e1d05; border-color: var(--amber-border); color: #fde68a; }
+    .toast-error { background: #2b0d14; border-color: rgba(244, 63, 94, 0.5); color: #fecdd3; }
+  </style>
+</head>
+<body>
+
+  <!-- Global Error Banner -->
+  <div id="global-error-banner" class="error-banner hidden" role="alert">
+    <div>
+      <div class="error-banner-title" data-i18n="errorTitle">Runtime Error</div>
+      <div id="global-error-text" class="error-banner-msg"></div>
+    </div>
+    <button type="button" id="btn-close-error" class="btn btn-sm btn-danger-ghost">✕</button>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-wrap"></div>
+
+  <!-- Hidden File Inputs (NO restrictive accept attribute for Android .poweramp-backup compatibility) -->
+  <input id="base-file-input" type="file" class="hidden" />
+  <input id="secondary-file-input" type="file" class="hidden" />
+
+  <!-- Header -->
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">⇄</div>
+        <div>
+          <div class="brand-name">Poweramp Stats Merger</div>
+          <div class="trust-badge">
+            <span class="trust-dot"></span>
+            <span data-i18n="trustBadge">100% Local · Zero Uploads</span>
+          </div>
+        </div>
+      </div>
+      <div class="lang-toggle" role="group" aria-label="Language">
+        <button type="button" id="lang-en" class="lang-btn active">EN</button>
+        <button type="button" id="lang-es" class="lang-btn">ES</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="hero-top">
+        <div>
+          <h1 data-i18n-html="heroTitle">Merge Poweramp track statistics across phones <span>without losing settings</span></h1>
+          <p class="hero-desc" data-i18n="heroDesc">Combine play counts, ratings, and timestamps from old .poweramp-backup files into your current backup's SQLite database — keeping your current EQ, settings, and playlists untouched.</p>
+        </div>
+        <button type="button" id="btn-load-demo" class="btn btn-secondary">
+          <span>✨</span>
+          <span data-i18n="btnDemo">Try with Demo Backups</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Progress Bar -->
+    <div id="progress-panel" class="progress-panel hidden">
+      <div class="progress-top">
+        <span id="progress-text" style="color: var(--emerald-light);">Processing...</span>
+        <span id="progress-pct" style="font-family: var(--mono); color: var(--text-secondary);">0%</span>
+      </div>
+      <div class="progress-track"><div id="progress-fill" class="progress-fill"></div></div>
+    </div>
+
+    <!-- Upload Workspace -->
+    <section class="upload-grid">
+      <!-- Card 1: Base Backup -->
+      <div id="base-card" class="backup-card base-card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <span class="card-badge badge-emerald" data-i18n="baseBadge">1. Base Backup (Current Phone)</span>
+          <button type="button" id="btn-change-base" class="btn btn-sm btn-ghost hidden" data-i18n="btnChange">Change</button>
+        </div>
+        <p class="panel-sub" data-i18n="baseDesc">Preserves your current settings, EQ, playlists, and file paths. Only track statistics will be updated inside its SQLite database.</p>
+
+        <div id="base-dropzone" class="dropzone">
+          <div class="dropzone-icon">📱</div>
+          <div class="dropzone-text" data-i18n="dropBase">Select or drop your Current .poweramp-backup</div>
+          <div class="dropzone-hint" data-i18n="dropHint">Accepts .poweramp-backup or .zip directly</div>
+        </div>
+
+        <div id="base-meta" class="file-meta-box hidden"></div>
+      </div>
+
+      <!-- Card 2: Secondary Backups -->
+      <div id="old-card" class="backup-card old-card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <span class="card-badge badge-amber" data-i18n="oldBadge">2. Secondary Backup (Old Phone / Archive)</span>
+          <button type="button" id="btn-add-secondary" class="btn btn-sm btn-secondary" data-i18n="btnAddOld">+ Add another backup</button>
+        </div>
+        <p class="panel-sub" data-i18n="oldDesc">Only track statistics (play counts, ratings, timestamps) will be read from here. Duplicate playlist entries are deduplicated automatically.</p>
+
+        <div id="secondary-empty-dropzone" class="dropzone">
+          <div class="dropzone-icon">🗄️</div>
+          <div class="dropzone-text" data-i18n="dropOld">Select or drop your Old .poweramp-backup</div>
+          <div class="dropzone-hint" data-i18n="dropHint">Accepts .poweramp-backup or .zip directly</div>
+        </div>
+
+        <div id="secondary-list" class="secondary-list hidden"></div>
+      </div>
+    </section>
+
+    <!-- Workspace: Rules + CTA + Live Preview (shown when Base + >=1 Secondary loaded) -->
+    <div id="merge-workspace" class="hidden">
+
+      <!-- Customizable Merge Rules -->
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <div class="panel-title"><span>⚙️</span> <span data-i18n="rulesTitle">Merge Rules</span></div>
+            <div class="panel-sub" data-i18n="rulesSub">Adjust how statistics are combined. Changes update the live preview instantly.</div>
+          </div>
+        </div>
+
+        <div class="rules-grid">
+          <div class="rule-field">
+            <label class="rule-label" for="rule-plays" data-i18n="rulePlaysLabel">Play Counts (played_times)</label>
+            <select id="rule-plays">
+              <option value="sum" data-i18n="rulePlaysSum">Sum (Current + Old)</option>
+              <option value="max" data-i18n="rulePlaysMax">Keep Highest (Max)</option>
+            </select>
+          </div>
+
+          <div class="rule-field">
+            <label class="rule-label" for="rule-rating" data-i18n="ruleRatingLabel">Ratings (rating)</label>
+            <select id="rule-rating">
+              <option value="max" data-i18n="ruleRatingMax">Keep Highest Rating</option>
+              <option value="current" data-i18n="ruleRatingCurrent">Keep Current (fill if unrated)</option>
+              <option value="old" data-i18n="ruleRatingOld">Prefer Old (if rated)</option>
+            </select>
+          </div>
+
+          <div class="rule-field">
+            <label class="rule-label" for="rule-timestamps" data-i18n="ruleTsLabel">Timestamps (played_at, played_fully_at)</label>
+            <select id="rule-timestamps">
+              <option value="recent" data-i18n="ruleTsRecent">Keep Most Recent</option>
+              <option value="current" data-i18n="ruleTsCurrent">Keep Current</option>
+            </select>
+          </div>
+
+          <div class="rule-field">
+            <label class="rule-label" for="rule-matching" data-i18n="ruleMatchLabel">Track Matching</label>
+            <select id="rule-matching">
+              <option value="smart" data-i18n="ruleMatchSmart">Smart Match (Path → Filename → Normalized Title)</option>
+              <option value="strict" data-i18n="ruleMatchStrict">Strict Exact Path Only</option>
+            </select>
+          </div>
+
+          <label class="rule-checkbox-wrap" for="rule-insert-unmatched">
+            <input type="checkbox" id="rule-insert-unmatched" checked />
+            <div>
+              <div class="rule-checkbox-title" data-i18n="ruleUnmatchedTitle">Insert unmatched tracks into Base database (auto-adapting storage prefix)</div>
+              <div class="rule-checkbox-hint" data-i18n="ruleUnmatchedHint">If those audio files exist on your current phone, Poweramp will pick up their imported stats automatically.</div>
+            </div>
+          </label>
+        </div>
+      </section>
+
+      <!-- Top CTA Bar -->
+      <div class="cta-bar">
+        <div>
+          <div style="font-size:15px;font-weight:800;color:var(--text);" data-i18n="ctaReadyTitle">Ready to build your merged backup</div>
+          <div id="cta-summary-line" style="font-size:12px;color:var(--text-secondary);margin-top:2px;"></div>
+        </div>
+        <div class="cta-actions">
+          <button type="button" data-action="export-csv" class="btn btn-secondary">
+            <span>📄</span> <span data-i18n="btnExportCsv">Export Diff (CSV)</span>
+          </button>
+          <button type="button" data-action="download-merged" class="btn btn-primary btn-lg">
+            <span>💾</span> <span data-i18n="btnDownloadMerged">Download Merged .poweramp-backup</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- KPI Summary Cards -->
+      <section class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label" data-i18n="kpiMatched">Matched & Updated</div>
+          <div id="kpi-matched-val" class="kpi-value" style="color:var(--emerald-light);">0</div>
+          <div class="kpi-sub" data-i18n="kpiMatchedSub">tracks updated in Base</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label" data-i18n="kpiInserted">New Tracks Inserted</div>
+          <div id="kpi-inserted-val" class="kpi-value" style="color:var(--cyan);">0</div>
+          <div class="kpi-sub" data-i18n="kpiInsertedSub">from Old backup only</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label" data-i18n="kpiPlaysAdded">Plays Added</div>
+          <div id="kpi-plays-added-val" class="kpi-value" style="color:var(--amber);">+0</div>
+          <div class="kpi-sub" data-i18n="kpiPlaysAddedSub">net plays gained</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label" data-i18n="kpiTotalPlays">New Total Plays</div>
+          <div id="kpi-total-plays-val" class="kpi-value" style="color:var(--text);">0</div>
+          <div class="kpi-sub" data-i18n="kpiTotalPlaysSub">in merged database</div>
+        </div>
+      </section>
+
+      <!-- Live Before/After Diff Preview -->
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <div class="panel-title"><span>🔍</span> <span data-i18n="diffTitle">Live Before / After Diff Preview</span></div>
+            <div class="panel-sub" data-i18n="diffSub">Inspect every track change before downloading your merged backup.</div>
+          </div>
+        </div>
+
+        <div class="table-controls">
+          <div id="filter-pills" class="filter-pills">
+            <button type="button" data-filter="all_changes" class="pill-btn active">
+              <span data-i18n="filterAllChanges">All Changes</span>
+              <span id="count-all-changes" class="pill-count">0</span>
+            </button>
+            <button type="button" data-filter="updated" class="pill-btn">
+              <span data-i18n="filterUpdated">Summed / Updated</span>
+              <span id="count-updated" class="pill-count">0</span>
+            </button>
+            <button type="button" data-filter="new" class="pill-btn">
+              <span data-i18n="filterNew">New Entries</span>
+              <span id="count-new" class="pill-count">0</span>
+            </button>
+            <button type="button" data-filter="unchanged" class="pill-btn">
+              <span data-i18n="filterUnchanged">Unchanged</span>
+              <span id="count-unchanged" class="pill-count">0</span>
+            </button>
+          </div>
+          <input type="text" id="diff-search" class="search-box" data-i18n-placeholder="searchPlaceholder" placeholder="Search title, filename, or path..." />
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="colTrack">Track</th>
+                <th data-i18n="colMatch">Match</th>
+                <th data-i18n="colPlays">Plays Diff</th>
+                <th data-i18n="colRating">Rating</th>
+              </tr>
+            </thead>
+            <tbody id="diff-tbody"></tbody>
+          </table>
+        </div>
+
+        <div id="show-more-wrap" class="show-more-wrap hidden">
+          <button type="button" id="btn-show-more" class="btn btn-secondary btn-sm"></button>
+        </div>
+      </section>
+
+      <!-- Bottom CTA Bar -->
+      <div class="cta-bar">
+        <div>
+          <div style="font-size:14px;font-weight:800;color:var(--text);" data-i18n="ctaBottomTitle">Everything look right?</div>
+          <div style="font-size:12px;color:var(--text-secondary);" data-i18n="ctaBottomSub">Your original settings-export and playlists stay 100% untouched.</div>
+        </div>
+        <div class="cta-actions">
+          <button type="button" data-action="export-csv" class="btn btn-secondary">
+            <span>📄</span> <span data-i18n="btnExportCsv">Export Diff (CSV)</span>
+          </button>
+          <button type="button" data-action="download-merged" class="btn btn-primary btn-lg">
+            <span>💾</span> <span data-i18n="btnDownloadMerged">Download Merged .poweramp-backup</span>
+          </button>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- How it works & Privacy Accordion -->
+    <details class="accordion">
+      <summary data-i18n="faqTitle">How it works & Privacy</summary>
+      <div class="accordion-body">
+        <p data-i18n-html="faqP1">A <code>.poweramp-backup</code> file is a standard ZIP archive containing <code>lists-export</code> (a SQLite 3 database with your playlists and track statistics) and <code>settings-export</code> (your app settings, EQ, and DSP).</p>
+        <p data-i18n-html="faqP2">This tool runs <strong>100% offline inside your browser</strong> using WebAssembly (<code>sql.js</code>) and <code>JSZip</code>. Your files are never uploaded to any server.</p>
+        <p data-i18n-html="faqP3">When merging, your Base backup's <code>settings-export</code> and <code>playlists</code> table are preserved byte-for-byte. Only the <code>tracks</code> statistics columns (<code>played_times</code>, <code>rating</code>, <code>played_at</code>, <code>played_fully_at</code>) are updated using dynamic <code>PRAGMA table_info(tracks)</code> inspection.</p>
+      </div>
+    </details>
+
+    <footer class="app-footer" data-i18n="footerText">
+      Built for the Poweramp Community · Open Utility · Not affiliated with Poweramp / Max MP.
+    </footer>
+  </main>
+
+  <!-- Confirmation & Safe Import Guide Modal -->
+  <div id="import-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:14px;">
+        <div>
+          <h2 style="font-size:18px;font-weight:800;color:var(--text);" data-i18n="modalTitle">Merged Backup Downloaded</h2>
+          <div id="modal-filename" style="font-size:12px;font-family:var(--mono);color:var(--emerald-light);margin-top:3px;word-break:break-all;"></div>
+        </div>
+        <button type="button" id="btn-close-modal-x" class="btn btn-sm btn-ghost">✕</button>
+      </div>
+
+      <div class="kpi-grid" style="grid-template-columns:repeat(3,1fr);margin-bottom:0;">
+        <div class="kpi-card" style="padding:10px;text-align:center;">
+          <div class="kpi-label" data-i18n="modalUpdated">Updated</div>
+          <div id="modal-stat-updated" class="kpi-value" style="font-size:20px;color:var(--emerald-light);">0</div>
+        </div>
+        <div class="kpi-card" style="padding:10px;text-align:center;">
+          <div class="kpi-label" data-i18n="modalInserted">Inserted</div>
+          <div id="modal-stat-inserted" class="kpi-value" style="font-size:20px;color:var(--cyan);">0</div>
+        </div>
+        <div class="kpi-card" style="padding:10px;text-align:center;">
+          <div class="kpi-label" data-i18n="modalPlaysAdded">Plays +</div>
+          <div id="modal-stat-plays" class="kpi-value" style="font-size:20px;color:var(--amber);">+0</div>
+        </div>
+      </div>
+
+      <div class="checklist">
+        <div class="checklist-title" data-i18n="checklistTitle">🛡️ How to Import Safely in Poweramp</div>
+        <ol>
+          <li data-i18n-html="step1">Keep a copy of your original current backup as a safety net.</li>
+          <li data-i18n-html="step2">In Poweramp, go to <strong>Settings → Import Settings/Data</strong>.</li>
+          <li data-i18n-html="step3">Select the downloaded <code>poweramp-merged-....poweramp-backup</code>.</li>
+          <li data-i18n-html="step4"><strong>Uncheck everything</strong> and leave <strong>ONLY "Ratings / Track Statistics"</strong> checked, then tap Import.</li>
+        </ol>
+      </div>
+
+      <button type="button" id="btn-close-modal" class="btn btn-primary" style="width:100%;" data-i18n="btnGotIt">Got it</button>
+    </div>
+  </div>
+
+  <script>
+    "use strict";
+
+    // =========================================================================
+    // 1. I18N DICTIONARY (EN default / ES)
+    // =========================================================================
+    const I18N = {
+      en: {
+        errorTitle: "Runtime Error",
+        trustBadge: "100% Local · Zero Uploads",
+        heroTitle: "Merge Poweramp track statistics across phones <span>without losing settings</span>",
+        heroDesc: "Combine play counts, ratings, and timestamps from old .poweramp-backup files into your current backup's SQLite database — keeping your current EQ, settings, and playlists untouched.",
+        btnDemo: "Try with Demo Backups",
+        baseBadge: "1. Base Backup (Current Phone)",
+        baseDesc: "Preserves your current settings, EQ, playlists, and file paths. Only track statistics will be updated inside its SQLite database.",
+        oldBadge: "2. Secondary Backup (Old Phone / Archive)",
+        oldDesc: "Only track statistics (play counts, ratings, timestamps) will be read from here. Duplicate playlist entries are deduplicated automatically.",
+        btnChange: "Change",
+        btnRemove: "Remove",
+        btnAddOld: "+ Add another backup",
+        dropBase: "Select or drop your Current .poweramp-backup",
+        dropOld: "Select or drop your Old .poweramp-backup",
+        dropHint: "Accepts .poweramp-backup or .zip directly",
+        statTracks: "tracks",
+        statPlays: "plays",
+        statPlaylists: "playlists",
+        rulesTitle: "Merge Rules",
+        rulesSub: "Adjust how statistics are combined. Changes update the live preview instantly.",
+        rulePlaysLabel: "Play Counts (played_times)",
+        rulePlaysSum: "Sum (Current + Old)",
+        rulePlaysMax: "Keep Highest (Max)",
+        ruleRatingLabel: "Ratings (rating)",
+        ruleRatingMax: "Keep Highest Rating",
+        ruleRatingCurrent: "Keep Current (fill if unrated)",
+        ruleRatingOld: "Prefer Old (if rated)",
+        ruleTsLabel: "Timestamps (played_at, played_fully_at)",
+        ruleTsRecent: "Keep Most Recent",
+        ruleTsCurrent: "Keep Current",
+        ruleMatchLabel: "Track Matching",
+        ruleMatchSmart: "Smart Match (Path → Filename → Normalized Title)",
+        ruleMatchStrict: "Strict Exact Path Only",
+        ruleUnmatchedTitle: "Insert unmatched tracks into Base database (auto-adapting storage prefix)",
+        ruleUnmatchedHint: "If those audio files exist on your current phone, Poweramp will pick up their imported stats automatically.",
+        ctaReadyTitle: "Ready to build your merged backup",
+        ctaBottomTitle: "Everything look right?",
+        ctaBottomSub: "Your original settings-export and playlists stay 100% untouched.",
+        btnExportCsv: "Export Diff (CSV)",
+        btnDownloadMerged: "Download Merged .poweramp-backup",
+        kpiMatched: "Matched & Updated",
+        kpiMatchedSub: "tracks updated in Base",
+        kpiInserted: "New Tracks Inserted",
+        kpiInsertedSub: "from Old backup only",
+        kpiPlaysAdded: "Plays Added",
+        kpiPlaysAddedSub: "net plays gained",
+        kpiTotalPlays: "New Total Plays",
+        kpiTotalPlaysSub: "in merged database",
+        diffTitle: "Live Before / After Diff Preview",
+        diffSub: "Inspect every track change before downloading your merged backup.",
+        filterAllChanges: "All Changes",
+        filterUpdated: "Summed / Updated",
+        filterNew: "New Entries",
+        filterUnchanged: "Unchanged",
+        searchPlaceholder: "Search title, filename, or path...",
+        colTrack: "Track",
+        colMatch: "Match",
+        colPlays: "Plays Diff",
+        colRating: "Rating",
+        matchExact: "Exact Path",
+        matchFilename: "Filename",
+        matchTitle: "Title",
+        matchNew: "New",
+        matchUnchanged: "Unchanged",
+        noRows: "No tracks match this filter.",
+        showMore: "Show more ({n} remaining)",
+        faqTitle: "How it works & Privacy",
+        faqP1: "A <code>.poweramp-backup</code> file is a standard ZIP archive containing <code>lists-export</code> (a SQLite 3 database with your playlists and track statistics) and <code>settings-export</code> (your app settings, EQ, and DSP).",
+        faqP2: "This tool runs <strong>100% offline inside your browser</strong> using WebAssembly (<code>sql.js</code>) and <code>JSZip</code>. Your files are never uploaded to any server.",
+        faqP3: "When merging, your Base backup's <code>settings-export</code> and <code>playlists</code> table are preserved byte-for-byte. Only the <code>tracks</code> statistics columns (<code>played_times</code>, <code>rating</code>, <code>played_at</code>, <code>played_fully_at</code>) are updated using dynamic <code>PRAGMA table_info(tracks)</code> inspection.",
+        footerText: "Built for the Poweramp Community · Open Utility · Not affiliated with Poweramp / Max MP.",
+        modalTitle: "Merged Backup Downloaded",
+        modalUpdated: "Updated",
+        modalInserted: "Inserted",
+        modalPlaysAdded: "Plays +",
+        checklistTitle: "🛡️ How to Import Safely in Poweramp",
+        step1: "Keep a copy of your original current backup as a safety net.",
+        step2: "In Poweramp, go to <strong>Settings → Import Settings/Data</strong>.",
+        step3: "Select the downloaded <code>poweramp-merged-....poweramp-backup</code>.",
+        step4: "<strong>Uncheck everything</strong> and leave <strong>ONLY \"Ratings / Track Statistics\"</strong> checked, then tap Import.",
+        btnGotIt: "Got it",
+        toastBaseLoaded: "Base backup loaded successfully.",
+        toastOldLoaded: "Secondary backup added.",
+        toastDemoLoaded: "Demo backups generated! Explore the live diff or test the export.",
+        toastCsvExported: "Diff exported to CSV.",
+        toastMergedDone: "Merged .poweramp-backup downloaded!",
+        ctaSummary: "{u} tracks updated · {i} new entries · +{p} plays added",
+        progReading: "Reading backup archive...",
+        progDemo: "Generating realistic demo SQLite backups...",
+        progMerging: "Writing merged SQLite database...",
+        progPacking: "Packing .poweramp-backup ZIP...",
+      },
+      es: {
+        errorTitle: "Error de ejecución",
+        trustBadge: "100% Local · Sin subir archivos",
+        heroTitle: "Fusiona estadísticas de Poweramp entre teléfonos <span>sin perder tus ajustes</span>",
+        heroDesc: "Combina reproducciones, valoraciones y fechas de archivos .poweramp-backup antiguos en la base de datos SQLite de tu backup actual, manteniendo intactos tu ecualizador, ajustes y playlists.",
+        btnDemo: "Probar con Backups de Demo",
+        baseBadge: "1. Backup Base (Teléfono Actual)",
+        baseDesc: "Conserva tus ajustes actuales, EQ, playlists y rutas de archivos. Solo se actualizarán las estadísticas dentro de su base de datos SQLite.",
+        oldBadge: "2. Backup Secundario (Teléfono Viejo / Archivo)",
+        oldDesc: "De aquí solo se leen las estadísticas (reproducciones, valoraciones y fechas). Las pistas repetidas en playlists se deduplican automáticamente.",
+        btnChange: "Cambiar",
+        btnRemove: "Quitar",
+        btnAddOld: "+ Añadir otro backup",
+        dropBase: "Selecciona o arrastra tu .poweramp-backup Actual",
+        dropOld: "Selecciona o arrastra tu .poweramp-backup Viejo",
+        dropHint: "Acepta .poweramp-backup o .zip directamente",
+        statTracks: "pistas",
+        statPlays: "plays",
+        statPlaylists: "playlists",
+        rulesTitle: "Reglas de Fusión",
+        rulesSub: "Personaliza cómo se combinan los datos. La vista previa se actualiza al instante.",
+        rulePlaysLabel: "Reproducciones (played_times)",
+        rulePlaysSum: "Sumar (Actual + Viejo)",
+        rulePlaysMax: "Conservar el mayor (Máximo)",
+        ruleRatingLabel: "Valoraciones (rating)",
+        ruleRatingMax: "Conservar la valoración más alta",
+        ruleRatingCurrent: "Conservar actual (rellenar si no tiene)",
+        ruleRatingOld: "Preferir la del backup viejo (si tiene)",
+        ruleTsLabel: "Fechas (played_at, played_fully_at)",
+        ruleTsRecent: "Conservar la más reciente",
+        ruleTsCurrent: "Conservar la actual",
+        ruleMatchLabel: "Emparejamiento de pistas",
+        ruleMatchSmart: "Inteligente (Ruta → Nombre de archivo → Título)",
+        ruleMatchStrict: "Solo ruta exacta estricta",
+        ruleUnmatchedTitle: "Insertar pistas nuevas en la base de datos (adaptando prefijo de carpeta)",
+        ruleUnmatchedHint: "Si esos archivos de audio existen en tu teléfono actual, Poweramp reconocerá sus estadísticas al importar.",
+        ctaReadyTitle: "Listo para generar tu backup fusionado",
+        ctaBottomTitle: "¿Todo se ve correcto?",
+        ctaBottomSub: "Tu settings-export original y tus playlists quedan 100% intactos.",
+        btnExportCsv: "Exportar Diff (CSV)",
+        btnDownloadMerged: "Descargar .poweramp-backup Fusionado",
+        kpiMatched: "Coincidencias Actualizadas",
+        kpiMatchedSub: "pistas actualizadas en Base",
+        kpiInserted: "Pistas Nuevas Insertadas",
+        kpiInsertedSub: "solo en backup viejo",
+        kpiPlaysAdded: "Plays Sumados",
+        kpiPlaysAddedSub: "reproducciones añadidas",
+        kpiTotalPlays: "Nuevo Total de Plays",
+        kpiTotalPlaysSub: "en la base fusionada",
+        diffTitle: "Vista Previa Antes / Después",
+        diffSub: "Revisa cada cambio pista por pista antes de descargar tu backup fusionado.",
+        filterAllChanges: "Todos los cambios",
+        filterUpdated: "Sumadas / Actualizadas",
+        filterNew: "Nuevas",
+        filterUnchanged: "Sin cambios",
+        searchPlaceholder: "Buscar título, archivo o ruta...",
+        colTrack: "Canción",
+        colMatch: "Coincidencia",
+        colPlays: "Plays (Antes → Después)",
+        colRating: "Estrellas",
+        matchExact: "Ruta Exacta",
+        matchFilename: "Archivo",
+        matchTitle: "Título",
+        matchNew: "Nueva",
+        matchUnchanged: "Sin cambios",
+        noRows: "Ninguna pista coincide con este filtro.",
+        showMore: "Mostrar más ({n} restantes)",
+        faqTitle: "Cómo funciona y Privacidad",
+        faqP1: "Un archivo <code>.poweramp-backup</code> es un ZIP estándar que contiene <code>lists-export</code> (una base de datos SQLite 3 con tus playlists y estadísticas) y <code>settings-export</code> (ajustes, EQ y DSP).",
+        faqP2: "Esta herramienta funciona <strong>100% offline en tu navegador</strong> usando WebAssembly (<code>sql.js</code>) y <code>JSZip</code>. Tus archivos nunca se suben a ningún servidor.",
+        faqP3: "Al fusionar, el archivo <code>settings-export</code> y la tabla <code>playlists</code> de tu Backup Base se conservan byte por byte. Solo se actualizan las columnas de estadísticas de <code>tracks</code> (<code>played_times</code>, <code>rating</code>, <code>played_at</code>, <code>played_fully_at</code>) leyendo el esquema real con <code>PRAGMA table_info(tracks)</code>.",
+        footerText: "Creado para la comunidad de Poweramp · Utilidad abierta · Sin afiliación con Poweramp / Max MP.",
+        modalTitle: "Backup Fusionado Descargado",
+        modalUpdated: "Actualizadas",
+        modalInserted: "Insertadas",
+        modalPlaysAdded: "Plays +",
+        checklistTitle: "🛡️ Cómo importar de forma segura en Poweramp",
+        step1: "Guarda una copia de tu backup actual original como respaldo.",
+        step2: "En Poweramp, ve a <strong>Ajustes → Importar ajustes/datos</strong>.",
+        step3: "Selecciona el archivo descargado <code>poweramp-merged-....poweramp-backup</code>.",
+        step4: "<strong>Desmarca todo</strong> y deja marcada <strong>SOLO \"Calificaciones / Estadísticas de pistas\"</strong>, luego pulsa Importar.",
+        btnGotIt: "Entendido",
+        toastBaseLoaded: "Backup Base cargado correctamente.",
+        toastOldLoaded: "Backup secundario añadido.",
+        toastDemoLoaded: "¡Backups de demo generados! Explora la vista previa o prueba la exportación.",
+        toastCsvExported: "Diff exportado a CSV.",
+        toastMergedDone: "¡Backup fusionado .poweramp-backup descargado!",
+        ctaSummary: "{u} pistas actualizadas · {i} nuevas · +{p} plays sumados",
+        progReading: "Leyendo archivo de backup...",
+        progDemo: "Generando backups SQLite de demostración...",
+        progMerging: "Escribiendo base de datos SQLite fusionada...",
+        progPacking: "Empaquetando archivo .poweramp-backup...",
+      }
+    };
+
+    // =========================================================================
+    // 2. APPLICATION STATE
+    // =========================================================================
+    const State = {
+      lang: "en",
+      sql: null,
+      baseBackup: null,     // { name, size, arrayBuffer, tracks, playlistsCount, totalPlays, rootPrefix }
+      oldBackups: [],       // [{ id, name, size, tracks, playlistsCount, totalPlays }]
+      rules: {
+        plays: "sum",       // "sum" | "max"
+        rating: "max",      // "max" | "current" | "old"
+        timestamps: "recent", // "recent" | "current"
+        matching: "smart",  // "smart" | "strict"
+        insertUnmatched: true
+      },
+      mergePlan: null,      // { rows, stats: { matchedUpdated, newInserted, playsAdded, newTotalPlays }, counts }
+      activeFilter: "all_changes",
+      searchQuery: "",
+      visibleLimit: 50
+    };
+
+    // =========================================================================
+    // 3. UTILITIES & ERROR HANDLING
+    // =========================================================================
+    function t(key, vars = null) {
+      let str = (I18N[State.lang] && I18N[State.lang][key]) || I18N.en[key] || key;
+      if (vars) {
+        for (const [k, v] of Object.entries(vars)) str = str.replace(`{${k}}`, v);
+      }
+      return str;
+    }
+
+    function showError(msg) {
+      const b = document.getElementById("global-error-banner");
+      const txt = document.getElementById("global-error-text");
+      if (b && txt) {
+        txt.textContent = String(msg || "Unknown error");
+        b.classList.remove("hidden");
+      }
+    }
+    function hideError() {
+      const b = document.getElementById("global-error-banner");
+      if (b) b.classList.add("hidden");
+    }
+    window.onerror = (msg, src, line) => { showError(`${msg} (line ${line || "?"})`); return false; };
+    window.addEventListener("unhandledrejection", (e) => showError(e.reason?.message || String(e.reason)));
+
+    function showToast(msg, type = "info") {
+      const wrap = document.getElementById("toast-container");
+      if (!wrap) return;
+      const el = document.createElement("div");
+      el.className = `toast-item ${type === "success" ? "toast-success" : type === "warning" ? "toast-warning" : type === "error" ? "toast-error" : ""}`;
+      el.textContent = msg;
+      wrap.appendChild(el);
+      setTimeout(() => { if (el.parentNode) el.remove(); }, 3600);
+    }
+
+    function setProgress(show, text = "", pct = 0) {
+      const panel = document.getElementById("progress-panel");
+      if (!panel) return;
+      panel.classList.toggle("hidden", !show);
+      if (show) {
+        document.getElementById("progress-text").textContent = text;
+        document.getElementById("progress-pct").textContent = `${pct}%`;
+        document.getElementById("progress-fill").style.width = `${pct}%`;
+      }
+    }
+
+    function escapeHtml(s) {
+      return String(s == null ? "" : s)
+        .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    }
+
+    function fmtNum(n) {
+      return new Intl.NumberFormat(State.lang === "es" ? "es-ES" : "en-US").format(Number(n) || 0);
+    }
+
+    function fmtBytes(bytes) {
+      if (!bytes) return "0 B";
+      const i = Math.floor(Math.log(bytes) / Math.log(1024));
+      return `${(bytes / Math.pow(1024, i)).toFixed(1)} ${["B", "KB", "MB", "GB"][i]}`;
+    }
+
+    function normalizePath(p) {
+      return String(p || "").replace(/\\/g, "/").replace(/\s+/g, " ").trim().toLowerCase();
+    }
+
+    function extractFilename(p) {
+      const segs = String(p || "").replace(/\\/g, "/").split("/").filter(Boolean);
+      return segs[segs.length - 1] || "";
+    }
+
+    function extractShortFolder(p) {
+      const segs = String(p || "").replace(/\\/g, "/").split("/").filter(Boolean);
+      if (segs.length <= 1) return "/";
+      return segs.slice(Math.max(0, segs.length - 3), segs.length - 1).join("/");
+    }
+
+    function normalizeFilenameKey(name) {
+      return String(name || "")
+        .toLowerCase()
+        .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-z0-9.]+/g, "")
+        .trim();
+    }
+
+    function normalizeTitleKey(str) {
+      return String(str || "")
+        .toLowerCase()
+        .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        .replace(/\.(flac|mp3|m4a|opus|wav|ogg|aac|wma|alac)$/i, "")
+        .replace(/^\d{1,2}\s*[-._)]\s*/, "")
+        .replace(/\([^)]*\)|\[[^\]]*\]/g, " ")
+        .replace(/\b(?:feat\.?|ft\.?|featuring)\b.*$/i, " ")
+        .replace(/[^a-z0-9]+/g, "")
+        .trim();
+    }
+
+    function detectRootPrefix(tracks) {
+      const counts = new Map();
+      for (const tr of tracks) {
+        const segs = String(tr.path || "").replace(/\\/g, "/").split("/").filter(Boolean);
+        if (segs.length >= 3) {
+          const pref = segs.slice(0, 2).join("/") + "/";
+          counts.set(pref, (counts.get(pref) || 0) + 1);
+        }
+      }
+      let best = "primary/Music/", max = 0;
+      counts.forEach((c, p) => { if (c > max) { max = c; best = p; } });
+      return best;
+    }
+
+    function adaptPathPrefix(oldPath, targetRootPrefix) {
+      const clean = String(oldPath || "").replace(/\\/g, "/").trim();
+      if (!targetRootPrefix || clean.startsWith(targetRootPrefix)) return clean;
+      const segs = clean.split("/").filter(Boolean);
+      if (segs.length >= 3) {
+        return targetRootPrefix + segs.slice(2).join("/");
+      }
+      return targetRootPrefix + (segs[segs.length - 1] || clean);
+    }
+
+    // =========================================================================
+    // 4. SQL.JS + JSZIP BACKUP PARSER
+    // =========================================================================
+    async function getSql() {
+      if (State.sql) return State.sql;
+      if (typeof initSqlJs !== "function") throw new Error("sql.js failed to load. Check your internet connection.");
+      State.sql = await initSqlJs({
+        locateFile: (file) => `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/${file}`
+      });
+      return State.sql;
+    }
+
+    function findSqliteHeaderOffset(u8) {
+      const sig = [0x53,0x51,0x4c,0x69,0x74,0x65,0x20,0x66,0x6f,0x72,0x6d,0x61,0x74,0x20,0x33,0x00];
+      const limit = Math.min(u8.length - sig.length, 4096);
+      for (let i = 0; i <= limit; i++) {
+        let match = true;
+        for (let j = 0; j < sig.length; j++) {
+          if (u8[i + j] !== sig[j]) { match = false; break; }
+        }
+        if (match) return i;
+      }
+      return -1;
+    }
+
+    async function parsePowerampBackup(fileOrObj) {
+      if (typeof JSZip !== "function") throw new Error("JSZip failed to load.");
+      const buf = fileOrObj.arrayBuffer ? await fileOrObj.arrayBuffer() : fileOrObj.buffer;
+      const zip = await JSZip.loadAsync(buf);
+      const listsEntry = zip.file("lists-export");
+      if (!listsEntry) {
+        throw new Error(`"${fileOrObj.name}" does not contain a "lists-export" SQLite database.`);
+      }
+      const listsBytes = await listsEntry.async("uint8array");
+      const offset = findSqliteHeaderOffset(listsBytes);
+      if (offset === -1) {
+        throw new Error(`"lists-export" inside "${fileOrObj.name}" is not a valid SQLite 3 database.`);
+      }
+
+      const SQL = await getSql();
+      const db = new SQL.Database(offset === 0 ? listsBytes : listsBytes.slice(offset));
+      try {
+        const colsRes = db.exec(`PRAGMA table_info("tracks");`);
+        if (!colsRes.length || !colsRes[0].values.length) {
+          throw new Error(`No "tracks" table found in "${fileOrObj.name}".`);
+        }
+        const cols = colsRes[0].values.map((r) => r[1]);
+        const idx = (name) => cols.indexOf(name);
+        const iId = idx("_id");
+        const iPl = idx("playlist_id");
+        const iPath = idx("path");
+        const iRead = idx("readable_name");
+        const iFt = idx("file_type");
+        const iRate = idx("rating");
+        const iPAt = idx("played_at");
+        const iPFull = idx("played_fully_at");
+        const iPlays = idx("played_times");
+
+        if (iPath === -1) throw new Error(`Missing "path" column in tracks table.`);
+
+        let playlistsCount = 0;
+        try {
+          const plRes = db.exec(`SELECT COUNT(*) FROM "playlists";`);
+          playlistsCount = Number(plRes[0]?.values[0]?.[0]) || 0;
+        } catch (_) {}
+
+        const rowsRes = db.exec(`SELECT * FROM "tracks";`);
+        const rawRows = rowsRes[0]?.values || [];
+
+        // Deduplicate internally by normalized path (taking max stats so playlist duplicates never double-count)
+        const byPath = new Map();
+        for (const r of rawRows) {
+          const rawPath = String(r[iPath] || "").trim();
+          if (!rawPath) continue;
+          const normPath = normalizePath(rawPath);
+          const plVal = iPl !== -1 ? r[iPl] : null;
+          const isStatsRow = (plVal === null || plVal === "" || plVal === undefined);
+          const id = iId !== -1 ? r[iId] : null;
+          const readable = iRead !== -1 ? String(r[iRead] || "").trim() : "";
+          const fileType = iFt !== -1 ? (Number(r[iFt]) || 0) : 0;
+          const plays = iPlays !== -1 ? Math.max(0, parseInt(r[iPlays], 10) || 0) : 0;
+          const rating = iRate !== -1 ? Math.max(0, Math.min(5, Number(r[iRate]) || 0)) : 0;
+          const playedAt = iPAt !== -1 ? (Number(r[iPAt]) || 0) : 0;
+          const playedFullyAt = iPFull !== -1 ? (Number(r[iPFull]) || 0) : 0;
+
+          if (byPath.has(normPath)) {
+            const ex = byPath.get(normPath);
+            ex.plays = Math.max(ex.plays, plays);
+            ex.rating = Math.max(ex.rating, rating);
+            ex.playedAt = Math.max(ex.playedAt, playedAt);
+            ex.playedFullyAt = Math.max(ex.playedFullyAt, playedFullyAt);
+            if (isStatsRow && ex.statsRowId === null) {
+              ex.statsRowId = id;
+              ex.path = rawPath;
+              if (readable) ex.readableName = readable;
+            }
+            if (!ex.readableName && readable) ex.readableName = readable;
+          } else {
+            const fname = extractFilename(rawPath);
+            byPath.set(normPath, {
+              normPath,
+              path: rawPath,
+              filename: fname,
+              filenameKey: normalizeFilenameKey(fname),
+              readableName: readable || fname.replace(/\.[^.]+$/, ""),
+              titleKey: normalizeTitleKey(readable || fname),
+              fileType,
+              plays,
+              rating,
+              playedAt,
+              playedFullyAt,
+              statsRowId: isStatsRow ? id : null
+            });
+          }
+        }
+
+        const tracks = Array.from(byPath.values());
+        const totalPlays = tracks.reduce((acc, tr) => acc + tr.plays, 0);
+        return {
+          name: fileOrObj.name,
+          size: fileOrObj.size || buf.byteLength,
+          arrayBuffer: buf,
+          tracks,
+          playlistsCount,
+          totalPlays,
+          rootPrefix: detectRootPrefix(tracks)
+        };
+      } finally {
+        db.close();
+      }
+    }
+
+    // =========================================================================
+    // 5. MERGE PLANNER (LIVE BEFORE / AFTER DIFF)
+    // =========================================================================
+    function computeMergePlan() {
+      if (!State.baseBackup || State.oldBackups.length === 0) {
+        State.mergePlan = null;
+        return;
+      }
+
+      const baseTracks = State.baseBackup.tracks;
+      const rules = State.rules;
+
+      // Index Base tracks for matching
+      const baseByPath = new Map();
+      const baseByFilename = new Map();
+      const baseByTitle = new Map();
+
+      const baseState = baseTracks.map((tr) => ({
+        base: tr,
+        addedPlays: 0,
+        maxOldPlays: 0,
+        oldRating: 0,
+        oldPlayedAt: 0,
+        oldPlayedFullyAt: 0,
+        matchType: null
+      }));
+
+      for (const item of baseState) {
+        baseByPath.set(item.base.normPath, item);
+        if (item.base.filenameKey && !baseByFilename.has(item.base.filenameKey)) {
+          baseByFilename.set(item.base.filenameKey, item);
+        }
+        if (item.base.titleKey && item.base.titleKey.length >= 3 && !baseByTitle.has(item.base.titleKey)) {
+          baseByTitle.set(item.base.titleKey, item);
+        }
+      }
+
+      const unmatchedMap = new Map(); // normPath or titleKey -> aggregated old track
+
+      for (const oldBk of State.oldBackups) {
+        for (const oldTr of oldBk.tracks) {
+          // Only consider old tracks with actual stats
+          if (oldTr.plays <= 0 && oldTr.rating <= 0) continue;
+
+          let target = null;
+          let mType = null;
+
+          if (baseByPath.has(oldTr.normPath)) {
+            target = baseByPath.get(oldTr.normPath);
+            mType = "exact";
+          } else if (rules.matching === "smart") {
+            if (oldTr.filenameKey && baseByFilename.has(oldTr.filenameKey)) {
+              target = baseByFilename.get(oldTr.filenameKey);
+              mType = "filename";
+            } else if (oldTr.titleKey && oldTr.titleKey.length >= 3 && baseByTitle.has(oldTr.titleKey)) {
+              target = baseByTitle.get(oldTr.titleKey);
+              mType = "title";
+            }
+          }
+
+          if (target) {
+            target.addedPlays += oldTr.plays;
+            target.maxOldPlays = Math.max(target.maxOldPlays, oldTr.plays);
+            target.oldRating = Math.max(target.oldRating, oldTr.rating);
+            target.oldPlayedAt = Math.max(target.oldPlayedAt, oldTr.playedAt);
+            target.oldPlayedFullyAt = Math.max(target.oldPlayedFullyAt, oldTr.playedFullyAt);
+            if (!target.matchType || mType === "exact") target.matchType = mType;
+          } else {
+            const uKey = rules.matching === "smart" ? (oldTr.filenameKey || oldTr.normPath) : oldTr.normPath;
+            if (unmatchedMap.has(uKey)) {
+              const ex = unmatchedMap.get(uKey);
+              ex.plays = rules.plays === "sum" ? ex.plays + oldTr.plays : Math.max(ex.plays, oldTr.plays);
+              ex.rating = Math.max(ex.rating, oldTr.rating);
+              ex.playedAt = Math.max(ex.playedAt, oldTr.playedAt);
+              ex.playedFullyAt = Math.max(ex.playedFullyAt, oldTr.playedFullyAt);
+            } else {
+              unmatchedMap.set(uKey, { ...oldTr });
+            }
+          }
+        }
+      }
+
+      const rows = [];
+      let matchedUpdated = 0;
+      let newInserted = 0;
+      let playsAdded = 0;
+      let newTotalPlays = 0;
+
+      for (const item of baseState) {
+        const b = item.base;
+        let finalPlays = b.plays;
+        let finalRating = b.rating;
+        let finalPlayedAt = b.playedAt;
+        let finalPlayedFullyAt = b.playedFullyAt;
+        let status = "unchanged";
+
+        if (item.matchType) {
+          finalPlays = rules.plays === "sum" ? (b.plays + item.addedPlays) : Math.max(b.plays, item.maxOldPlays);
+
+          if (rules.rating === "max") finalRating = Math.max(b.rating, item.oldRating);
+          else if (rules.rating === "current") finalRating = b.rating > 0 ? b.rating : item.oldRating;
+          else if (rules.rating === "old") finalRating = item.oldRating > 0 ? item.oldRating : b.rating;
+
+          if (rules.timestamps === "recent") {
+            finalPlayedAt = Math.max(b.playedAt, item.oldPlayedAt);
+            finalPlayedFullyAt = Math.max(b.playedFullyAt, item.oldPlayedFullyAt);
+          }
+
+          if (finalPlays !== b.plays || finalRating !== b.rating || finalPlayedAt !== b.playedAt || finalPlayedFullyAt !== b.playedFullyAt) {
+            status = "updated";
+            matchedUpdated++;
+          }
+        }
+
+        const deltaPlays = finalPlays - b.plays;
+        playsAdded += Math.max(0, deltaPlays);
+        newTotalPlays += finalPlays;
+
+        rows.push({
+          status,
+          matchType: status === "updated" ? item.matchType : "unchanged",
+          title: b.readableName || b.filename,
+          folder: extractShortFolder(b.path),
+          path: b.path,
+          statsRowId: b.statsRowId,
+          fileType: b.fileType,
+          oldPlays: b.plays,
+          addedPlays: deltaPlays,
+          newPlays: finalPlays,
+          oldRating: b.rating,
+          newRating: finalRating,
+          newPlayedAt: finalPlayedAt,
+          newPlayedFullyAt: finalPlayedFullyAt
+        });
+      }
+
+      if (rules.insertUnmatched) {
+        const rootPrefix = State.baseBackup.rootPrefix;
+        for (const u of unmatchedMap.values()) {
+          const adaptedPath = adaptPathPrefix(u.path, rootPrefix);
+          newInserted++;
+          playsAdded += u.plays;
+          newTotalPlays += u.plays;
+          rows.push({
+            status: "new",
+            matchType: "new",
+            title: u.readableName || u.filename,
+            folder: extractShortFolder(adaptedPath),
+            path: adaptedPath,
+            statsRowId: null,
+            fileType: u.fileType,
+            oldPlays: 0,
+            addedPlays: u.plays,
+            newPlays: u.plays,
+            oldRating: 0,
+            newRating: u.rating,
+            newPlayedAt: u.playedAt,
+            newPlayedFullyAt: u.playedFullyAt
+          });
+        }
+      }
+
+      // Sort: updated & new first by plays added desc, then unchanged by plays desc
+      rows.sort((a, b) => {
+        const prio = (s) => s === "updated" ? 0 : s === "new" ? 1 : 2;
+        if (prio(a.status) !== prio(b.status)) return prio(a.status) - prio(b.status);
+        return (b.addedPlays - a.addedPlays) || (b.newPlays - a.newPlays);
+      });
+
+      const counts = {
+        all_changes: matchedUpdated + newInserted,
+        updated: matchedUpdated,
+        new: newInserted,
+        unchanged: rows.length - (matchedUpdated + newInserted)
+      };
+
+      State.mergePlan = {
+        rows,
+        stats: { matchedUpdated, newInserted, playsAdded, newTotalPlays },
+        counts
+      };
+    }
+
+    // =========================================================================
+    // 6. REAL SQLITE3 + JSZIP EXPORT ENGINE
+    // =========================================================================
+    async function buildAndDownloadMergedBackup() {
+      if (!State.baseBackup || !State.mergePlan) return;
+      hideError();
+      setProgress(true, t("progMerging"), 35);
+
+      try {
+        const SQL = await getSql();
+        const baseZip = await JSZip.loadAsync(State.baseBackup.arrayBuffer);
+        const listsEntry = baseZip.file("lists-export");
+        const baseBytes = await listsEntry.async("uint8array");
+        const offset = findSqliteHeaderOffset(baseBytes);
+        const db = new SQL.Database(offset === 0 ? baseBytes : baseBytes.slice(offset));
+
+        try {
+          const colsRes = db.exec(`PRAGMA table_info("tracks");`);
+          const cols = colsRes[0].values.map((r) => r[1]);
+          const hasCol = (c) => cols.includes(c);
+
+          // Build dynamic UPDATE statement
+          const updateCols = [];
+          if (hasCol("played_times")) updateCols.push("played_times = ?");
+          if (hasCol("rating")) updateCols.push("rating = ?");
+          if (hasCol("played_at")) updateCols.push("played_at = ?");
+          if (hasCol("played_fully_at")) updateCols.push("played_fully_at = ?");
+          const updateSql = `UPDATE "tracks" SET ${updateCols.join(", ")} WHERE _id = ?`;
+
+          // Build dynamic INSERT statement for playlist-only matched tracks or new unmatched tracks
+          const candidateIns = [
+            "playlist_id", "path", "readable_name", "file_type", "cue_offset_ms",
+            "rating", "played_at", "played_fully_at", "played_times", "last_pos", "export_type", "preset_id"
+          ];
+          const insCols = candidateIns.filter((c) => hasCol(c));
+          const insSql = `INSERT INTO "tracks" (${insCols.map((c) => `"${c}"`).join(",")}) VALUES (${insCols.map(() => "?").join(",")})`;
+
+          const buildInsertValues = (row) => insCols.map((c) => {
+            switch (c) {
+              case "playlist_id": return null;
+              case "path": return row.path;
+              case "readable_name": return row.title;
+              case "file_type": return row.fileType || 0;
+              case "cue_offset_ms": return 0;
+              case "rating": return row.newRating || 0;
+              case "played_at": return row.newPlayedAt || 0;
+              case "played_fully_at": return row.newPlayedFullyAt || 0;
+              case "played_times": return row.newPlays || 0;
+              case "last_pos": return 0;
+              case "export_type": return 0;
+              case "preset_id": return 0;
+              default: return 0;
+            }
+          });
+
+          db.run("BEGIN TRANSACTION;");
+          for (const row of State.mergePlan.rows) {
+            if (row.status === "unchanged") continue;
+
+            if (row.status === "updated" && row.statsRowId !== null) {
+              const vals = [];
+              if (hasCol("played_times")) vals.push(row.newPlays);
+              if (hasCol("rating")) vals.push(row.newRating);
+              if (hasCol("played_at")) vals.push(row.newPlayedAt);
+              if (hasCol("played_fully_at")) vals.push(row.newPlayedFullyAt);
+              vals.push(row.statsRowId);
+              db.run(updateSql, vals);
+            } else {
+              // Either matched only inside a playlist (needs stats row with playlist_id = NULL) or new unmatched track
+              db.run(insSql, buildInsertValues(row));
+            }
+          }
+          db.run("COMMIT;");
+
+          setProgress(true, t("progPacking"), 80);
+          const exportedSqlite = db.export();
+          const outZip = new JSZip();
+
+          for (const entryName of Object.keys(baseZip.files)) {
+            const entry = baseZip.files[entryName];
+            if (entry.dir) continue;
+            if (entryName === "lists-export") {
+              outZip.file(entryName, exportedSqlite, { compression: "DEFLATE" });
+            } else {
+              // Preserve settings-export and any other files 100% byte-for-byte untouched
+              const rawBytes = await entry.async("uint8array");
+              outZip.file(entryName, rawBytes, { compression: "DEFLATE" });
+            }
+          }
+
+          const blob = await outZip.generateAsync({ type: "blob", compression: "DEFLATE" });
+          const dateStr = new Date().toISOString().slice(0, 10);
+          const filename = `poweramp-merged-${dateStr}.poweramp-backup`;
+
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = filename;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 4000);
+
+          // Open Safe Import Confirmation Modal
+          const st = State.mergePlan.stats;
+          document.getElementById("modal-filename").textContent = filename;
+          document.getElementById("modal-stat-updated").textContent = fmtNum(st.matchedUpdated);
+          document.getElementById("modal-stat-inserted").textContent = fmtNum(st.newInserted);
+          document.getElementById("modal-stat-plays").textContent = `+${fmtNum(st.playsAdded)}`;
+          document.getElementById("import-modal").classList.remove("hidden");
+          showToast(t("toastMergedDone"), "success");
+        } finally {
+          db.close();
+        }
+      } catch (err) {
+        showError(err.message || String(err));
+      } finally {
+        setTimeout(() => setProgress(false), 250);
+      }
+    }
+
+    function exportDiffCsv() {
+      if (!State.mergePlan) return;
+      const headers = ["Status", "MatchType", "Title", "Path", "OldPlays", "AddedPlays", "NewPlays", "OldRating", "NewRating"];
+      const csvEscape = (v) => `"${String(v == null ? "" : v).replace(/"/g, '""')}"`;
+      const lines = [headers.join(",")];
+      for (const r of State.mergePlan.rows) {
+        lines.push([
+          r.status, r.matchType, r.title, r.path, r.oldPlays, r.addedPlays, r.newPlays, r.oldRating, r.newRating
+        ].map(csvEscape).join(","));
+      }
+      const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `poweramp-merge-diff-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      showToast(t("toastCsvExported"), "success");
+    }
+
+    // =========================================================================
+    // 7. REALISTIC IN-MEMORY DEMO GENERATOR
+    // =========================================================================
+    async function generateDemoZip(tracksData, playlistsData, settingsText) {
+      const SQL = await getSql();
+      const db = new SQL.Database();
+      db.run(`CREATE TABLE android_metadata (locale TEXT); INSERT INTO android_metadata VALUES ('en_US');`);
+      db.run(`CREATE TABLE playlists (_id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, keep_list_pos INTEGER, keep_track_pos INTEGER);`);
+      db.run(`CREATE TABLE tracks (_id INTEGER PRIMARY KEY AUTOINCREMENT, playlist_id INTEGER, path TEXT, readable_name TEXT, file_type INTEGER, cue_offset_ms INTEGER, rating INTEGER, played_at INTEGER, played_fully_at INTEGER, played_times INTEGER, last_pos INTEGER, export_type INTEGER, preset_id INTEGER);`);
+
+      for (const pl of playlistsData) {
+        db.run(`INSERT INTO playlists (name, keep_list_pos, keep_track_pos) VALUES (?, 0, 0);`, [pl]);
+      }
+      for (const tr of tracksData) {
+        db.run(
+          `INSERT INTO tracks (playlist_id, path, readable_name, file_type, cue_offset_ms, rating, played_at, played_fully_at, played_times, last_pos, export_type, preset_id) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, 0, 0, 0);`,
+          [tr.pl ?? null, tr.path, tr.name, 1, tr.rating || 0, tr.ts || 0, tr.ts || 0, tr.plays || 0]
+        );
+      }
+
+      const sqliteBytes = db.export();
+      db.close();
+
+      const zip = new JSZip();
+      zip.file("lists-export", sqliteBytes, { compression: "DEFLATE" });
+      zip.file("settings-export", new TextEncoder().encode(settingsText), { compression: "DEFLATE" });
+      return await zip.generateAsync({ type: "arraybuffer", compression: "DEFLATE" });
+    }
+
+    async function loadDemoBackups() {
+      hideError();
+      setProgress(true, t("progDemo"), 40);
+      try {
+        const now = Math.floor(Date.now() / 1000);
+        const day = 86400;
+
+        const baseTracks = [
+          { path: "primary/Music/Daft Punk/Instant Crush.flac", name: "Instant Crush", plays: 18, rating: 5, ts: now - 2 * day },
+          { path: "primary/Music/Arctic Monkeys/505.flac", name: "505", plays: 14, rating: 0, ts: now - 4 * day },
+          { path: "primary/Music/Bad Bunny/MONACO.flac", name: "MONACO", plays: 21, rating: 4, ts: now - 1 * day },
+          { path: "primary/Music/Blessd/URUS BLUE.flac", name: "URUS BLUE", plays: 25, rating: 5, ts: now - 3 * day },
+          { path: "primary/Music/Tame Impala/Let It Happen.flac", name: "Let It Happen", plays: 9, rating: 0, ts: now - 10 * day },
+          { path: "primary/Music/Linkin Park/Numb.mp3", name: "Numb", plays: 6, rating: 4, ts: now - 20 * day },
+          // Playlist-only track (playlist_id = 1)
+          { pl: 1, path: "primary/Music/Daft Punk/Instant Crush.flac", name: "Instant Crush", plays: 18, rating: 5, ts: now - 2 * day },
+          { pl: 1, path: "primary/Music/Radiohead/Weird Fishes.flac", name: "Weird Fishes", plays: 5, rating: 0, ts: now - 12 * day }
+        ];
+
+        const oldTracks = [
+          // Exact path match
+          { path: "primary/Music/Daft Punk/Instant Crush.flac", name: "Instant Crush", plays: 34, rating: 5, ts: now - 180 * day },
+          // Duplicate in playlist (must be deduplicated internally!)
+          { pl: 1, path: "primary/Music/Daft Punk/Instant Crush.flac", name: "Instant Crush", plays: 34, rating: 5, ts: now - 180 * day },
+          // Filename match (different SD card path on old phone)
+          { path: "sdcard1/Audio/Indie/505.flac", name: "505", plays: 29, rating: 5, ts: now - 210 * day },
+          // Title match (different format mp3 -> flac)
+          { path: "sdcard1/Downloads/Bad Bunny/MONACO (Official).mp3", name: "MONACO", plays: 15, rating: 5, ts: now - 140 * day },
+          // Exact path match
+          { path: "primary/Music/Blessd/URUS BLUE.flac", name: "URUS BLUE", plays: 19, rating: 4, ts: now - 95 * day },
+          // Matches playlist-only track in Base
+          { path: "sdcard1/Rock/Weird Fishes.flac", name: "Weird Fishes", plays: 22, rating: 5, ts: now - 250 * day },
+          // Unmatched old tracks (will be inserted with adapted prefix primary/Music/...)
+          { path: "sdcard1/Audio/Gorillaz/Feel Good Inc.flac", name: "Feel Good Inc", plays: 41, rating: 5, ts: now - 300 * day },
+          { path: "sdcard1/Audio/The Weeknd/Blinding Lights.mp3", name: "Blinding Lights", plays: 27, rating: 4, ts: now - 320 * day }
+        ];
+
+        const baseBuf = await generateDemoZip(baseTracks, ["Favorites", "Late Night Drive"], "POWERAMP_SETTINGS_CURRENT_PHONE_DEMO");
+        const oldBuf = await generateDemoZip(oldTracks, ["Old Phone Mix"], "POWERAMP_SETTINGS_OLD_PHONE_DEMO");
+
+        setProgress(true, t("progReading"), 80);
+        State.baseBackup = await parsePowerampBackup({ name: "current-phone-2026.poweramp-backup", size: baseBuf.byteLength, buffer: baseBuf });
+        const oldParsed = await parsePowerampBackup({ name: "old-phone-2024.poweramp-backup", size: oldBuf.byteLength, buffer: oldBuf });
+        State.oldBackups = [{ id: Date.now(), ...oldParsed }];
+        State.visibleLimit = 50;
+
+        computeMergePlan();
+        renderAll();
+        showToast(t("toastDemoLoaded"), "success");
+      } catch (err) {
+        showError(err.message || String(err));
+      } finally {
+        setTimeout(() => setProgress(false), 250);
+      }
+    }
+
+    // =========================================================================
+    // 8. UI RENDERING & I18N APPLICATION
+    // =========================================================================
+    function applyLanguage() {
+      document.documentElement.lang = State.lang;
+      document.getElementById("lang-en").classList.toggle("active", State.lang === "en");
+      document.getElementById("lang-es").classList.toggle("active", State.lang === "es");
+
+      document.querySelectorAll("[data-i18n]").forEach((el) => {
+        el.textContent = t(el.dataset.i18n);
+      });
+      document.querySelectorAll("[data-i18n-html]").forEach((el) => {
+        el.innerHTML = t(el.dataset.i18nHtml);
+      });
+      document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
+        el.placeholder = t(el.dataset.i18nPlaceholder);
+      });
+
+      renderAll();
+    }
+
+    function renderUploadCards() {
+      // Base Card
+      const baseCard = document.getElementById("base-card");
+      const baseDrop = document.getElementById("base-dropzone");
+      const baseMeta = document.getElementById("base-meta");
+      const btnChangeBase = document.getElementById("btn-change-base");
+
+      if (State.baseBackup) {
+        const b = State.baseBackup;
+        baseCard.classList.add("loaded");
+        baseDrop.classList.add("hidden");
+        baseMeta.classList.remove("hidden");
+        btnChangeBase.classList.remove("hidden");
+        baseMeta.innerHTML = `
+          <div class="file-meta-top">
+            <div>
+              <div class="file-name">${escapeHtml(b.name)}</div>
+              <div class="file-size">${fmtBytes(b.size)}</div>
+            </div>
+            <span class="card-badge badge-emerald">SQLite 3</span>
+          </div>
+          <div class="file-stats-row">
+            <span><strong>${fmtNum(b.tracks.length)}</strong> ${t("statTracks")}</span>
+            <span>·</span>
+            <span><strong>${fmtNum(b.totalPlays)}</strong> ${t("statPlays")}</span>
+            <span>·</span>
+            <span><strong>${fmtNum(b.playlistsCount)}</strong> ${t("statPlaylists")}</span>
+          </div>`;
+      } else {
+        baseCard.classList.remove("loaded");
+        baseDrop.classList.remove("hidden");
+        baseMeta.classList.add("hidden");
+        btnChangeBase.classList.add("hidden");
+      }
+
+      // Secondary Card
+      const oldCard = document.getElementById("old-card");
+      const oldDrop = document.getElementById("secondary-empty-dropzone");
+      const oldList = document.getElementById("secondary-list");
+
+      if (State.oldBackups.length > 0) {
+        oldCard.classList.add("loaded");
+        oldDrop.classList.add("hidden");
+        oldList.classList.remove("hidden");
+        oldList.innerHTML = State.oldBackups.map((bk) => `
+          <div class="file-meta-box">
+            <div class="file-meta-top">
+              <div>
+                <div class="file-name">${escapeHtml(bk.name)}</div>
+                <div class="file-size">${fmtBytes(bk.size)}</div>
+              </div>
+              <button type="button" data-remove-old="${bk.id}" class="btn btn-sm btn-danger-ghost">${t("btnRemove")}</button>
+            </div>
+            <div class="file-stats-row">
+              <span><strong>${fmtNum(bk.tracks.length)}</strong> ${t("statTracks")}</span>
+              <span>·</span>
+              <span><strong>${fmtNum(bk.totalPlays)}</strong> ${t("statPlays")}</span>
+            </div>
+          </div>`).join("");
+      } else {
+        oldCard.classList.remove("loaded");
+        oldDrop.classList.remove("hidden");
+        oldList.classList.add("hidden");
+      }
+    }
+
+    function renderWorkspace() {
+      const ws = document.getElementById("merge-workspace");
+      if (!State.mergePlan) {
+        ws.classList.add("hidden");
+        return;
+      }
+      ws.classList.remove("hidden");
+
+      const { stats, counts } = State.mergePlan;
+      document.getElementById("kpi-matched-val").textContent = fmtNum(stats.matchedUpdated);
+      document.getElementById("kpi-inserted-val").textContent = fmtNum(stats.newInserted);
+      document.getElementById("kpi-plays-added-val").textContent = `+${fmtNum(stats.playsAdded)}`;
+      document.getElementById("kpi-total-plays-val").textContent = fmtNum(stats.newTotalPlays);
+
+      document.getElementById("cta-summary-line").textContent = t("ctaSummary", {
+        u: fmtNum(stats.matchedUpdated),
+        i: fmtNum(stats.newInserted),
+        p: fmtNum(stats.playsAdded)
+      });
+
+      document.getElementById("count-all-changes").textContent = fmtNum(counts.all_changes);
+      document.getElementById("count-updated").textContent = fmtNum(counts.updated);
+      document.getElementById("count-new").textContent = fmtNum(counts.new);
+      document.getElementById("count-unchanged").textContent = fmtNum(counts.unchanged);
+
+      document.querySelectorAll("#filter-pills .pill-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.filter === State.activeFilter);
+      });
+
+      renderDiffTable();
+    }
+
+    function renderDiffTable() {
+      if (!State.mergePlan) return;
+      const q = State.searchQuery.trim().toLowerCase();
+      const filtered = State.mergePlan.rows.filter((r) => {
+        if (State.activeFilter === "all_changes" && r.status === "unchanged") return false;
+        if (State.activeFilter === "updated" && r.status !== "updated") return false;
+        if (State.activeFilter === "new" && r.status !== "new") return false;
+        if (State.activeFilter === "unchanged" && r.status !== "unchanged") return false;
+        if (q && !r.title.toLowerCase().includes(q) && !r.path.toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+      const tbody = document.getElementById("diff-tbody");
+      const showMoreWrap = document.getElementById("show-more-wrap");
+      const btnShowMore = document.getElementById("btn-show-more");
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:24px;color:var(--text-muted);">${t("noRows")}</td></tr>`;
+        showMoreWrap.classList.add("hidden");
+        return;
+      }
+
+      const slice = filtered.slice(0, State.visibleLimit);
+      const matchBadge = (m) => {
+        if (m === "exact") return `<span class="card-badge badge-emerald">${t("matchExact")}</span>`;
+        if (m === "filename") return `<span class="card-badge badge-cyan">${t("matchFilename")}</span>`;
+        if (m === "title") return `<span class="card-badge badge-amber">${t("matchTitle")}</span>`;
+        if (m === "new") return `<span class="card-badge badge-cyan">${t("matchNew")}</span>`;
+        return `<span class="card-badge badge-neutral">${t("matchUnchanged")}</span>`;
+      };
+
+      const ratingCell = (r) => {
+        if (r.oldRating === r.newRating) {
+          return r.newRating > 0 ? `<span style="color:var(--text-muted);">★${r.newRating}</span>` : `<span style="color:var(--text-muted);">—</span>`;
+        }
+        const o = r.oldRating > 0 ? `★${r.oldRating}` : "—";
+        return `<span class="diff-rating">${o} → ★${r.newRating}</span>`;
+      };
+
+      const playsCell = (r) => {
+        if (r.status === "unchanged") {
+          return `<span class="diff-plays diff-old">${fmtNum(r.oldPlays)}</span>`;
+        }
+        if (r.status === "new") {
+          return `<span class="diff-plays"><span class="diff-add">+${fmtNum(r.newPlays)}</span><span class="diff-arrow">→</span><span class="diff-new">${fmtNum(r.newPlays)}</span></span>`;
+        }
+        if (r.addedPlays > 0) {
+          return `<span class="diff-plays"><span class="diff-old">${fmtNum(r.oldPlays)}</span> <span class="diff-add">+ ${fmtNum(r.addedPlays)}</span><span class="diff-arrow">→</span><span class="diff-new">${fmtNum(r.newPlays)}</span></span>`;
+        }
+        return `<span class="diff-plays"><span class="diff-old">${fmtNum(r.oldPlays)}</span><span class="diff-arrow">→</span><span class="diff-new">${fmtNum(r.newPlays)}</span></span>`;
+      };
+
+      tbody.innerHTML = slice.map((r) => `
+        <tr>
+          <td>
+            <div class="track-title">${escapeHtml(r.title)}</div>
+            <div class="track-folder">${escapeHtml(r.folder)}</div>
+          </td>
+          <td>${matchBadge(r.matchType)}</td>
+          <td>${playsCell(r)}</td>
+          <td>${ratingCell(r)}</td>
+        </tr>`).join("");
+
+      const remaining = filtered.length - slice.length;
+      if (remaining > 0) {
+        showMoreWrap.classList.remove("hidden");
+        btnShowMore.textContent = t("showMore", { n: fmtNum(remaining) });
+      } else {
+        showMoreWrap.classList.add("hidden");
+      }
+    }
+
+    function renderAll() {
+      renderUploadCards();
+      renderWorkspace();
+    }
+
+    // =========================================================================
+    // 9. FILE HANDLERS & EVENT LISTENERS (DOMContentLoaded)
+    // =========================================================================
+    async function handleBaseFile(file) {
+      if (!file) return;
+      hideError();
+      setProgress(true, t("progReading"), 40);
+      try {
+        State.baseBackup = await parsePowerampBackup(file);
+        State.visibleLimit = 50;
+        computeMergePlan();
+        renderAll();
+        showToast(t("toastBaseLoaded"), "success");
+      } catch (err) {
+        showError(err.message || String(err));
+      } finally {
+        setTimeout(() => setProgress(false), 200);
+      }
+    }
+
+    async function handleSecondaryFile(file) {
+      if (!file) return;
+      hideError();
+      setProgress(true, t("progReading"), 40);
+      try {
+        const parsed = await parsePowerampBackup(file);
+        State.oldBackups.push({ id: Date.now() + Math.random(), ...parsed });
+        State.visibleLimit = 50;
+        computeMergePlan();
+        renderAll();
+        showToast(t("toastOldLoaded"), "success");
+      } catch (err) {
+        showError(err.message || String(err));
+      } finally {
+        setTimeout(() => setProgress(false), 200);
+      }
+    }
+
+    function bindDropzone(el, onFile) {
+      el.addEventListener("dragover", (e) => { e.preventDefault(); el.classList.add("dragover"); });
+      el.addEventListener("dragleave", () => el.classList.remove("dragover"));
+      el.addEventListener("drop", (e) => {
+        e.preventDefault();
+        el.classList.remove("dragover");
+        if (e.dataTransfer.files[0]) onFile(e.dataTransfer.files[0]);
+      });
+    }
+
+    document.addEventListener("DOMContentLoaded", () => {
+      const baseInput = document.getElementById("base-file-input");
+      const secInput = document.getElementById("secondary-file-input");
+
+      // Language Switcher
+      document.getElementById("lang-en").addEventListener("click", () => { State.lang = "en"; applyLanguage(); });
+      document.getElementById("lang-es").addEventListener("click", () => { State.lang = "es"; applyLanguage(); });
+
+      // Error banner & Modal close
+      document.getElementById("btn-close-error").addEventListener("click", hideError);
+      document.getElementById("btn-close-modal").addEventListener("click", () => document.getElementById("import-modal").classList.add("hidden"));
+      document.getElementById("btn-close-modal-x").addEventListener("click", () => document.getElementById("import-modal").classList.add("hidden"));
+
+      // Demo button
+      document.getElementById("btn-load-demo").addEventListener("click", loadDemoBackups);
+
+      // Base Upload
+      const baseDrop = document.getElementById("base-dropzone");
+      baseDrop.addEventListener("click", () => { baseInput.value = ""; baseInput.click(); });
+      document.getElementById("btn-change-base").addEventListener("click", () => { baseInput.value = ""; baseInput.click(); });
+      bindDropzone(baseDrop, handleBaseFile);
+      baseInput.addEventListener("change", (e) => { if (e.target.files[0]) handleBaseFile(e.target.files[0]); });
+
+      // Secondary Upload
+      const secDrop = document.getElementById("secondary-empty-dropzone");
+      secDrop.addEventListener("click", () => { secInput.value = ""; secInput.click(); });
+      document.getElementById("btn-add-secondary").addEventListener("click", () => { secInput.value = ""; secInput.click(); });
+      bindDropzone(secDrop, handleSecondaryFile);
+      secInput.addEventListener("change", (e) => { if (e.target.files[0]) handleSecondaryFile(e.target.files[0]); });
+
+      // Rules change -> live recalculate
+      const onRuleChange = () => {
+        State.rules.plays = document.getElementById("rule-plays").value;
+        State.rules.rating = document.getElementById("rule-rating").value;
+        State.rules.timestamps = document.getElementById("rule-timestamps").value;
+        State.rules.matching = document.getElementById("rule-matching").value;
+        State.rules.insertUnmatched = document.getElementById("rule-insert-unmatched").checked;
+        State.visibleLimit = 50;
+        computeMergePlan();
+        renderWorkspace();
+      };
+      ["rule-plays", "rule-rating", "rule-timestamps", "rule-matching", "rule-insert-unmatched"].forEach((id) => {
+        document.getElementById(id).addEventListener("change", onRuleChange);
+      });
+
+      // Search & Pagination
+      document.getElementById("diff-search").addEventListener("input", (e) => {
+        State.searchQuery = e.target.value;
+        State.visibleLimit = 50;
+        renderDiffTable();
+      });
+      document.getElementById("btn-show-more").addEventListener("click", () => {
+        State.visibleLimit += 50;
+        renderDiffTable();
+      });
+
+      // Delegated clicks (remove secondary, filter pills, CTA actions)
+      document.addEventListener("click", (e) => {
+        const btn = e.target.closest("button");
+        if (!btn) return;
+
+        if (btn.dataset.removeOld) {
+          const id = Number(btn.dataset.removeOld);
+          State.oldBackups = State.oldBackups.filter((b) => b.id !== id);
+          computeMergePlan();
+          renderAll();
+          return;
+        }
+
+        if (btn.dataset.filter) {
+          State.activeFilter = btn.dataset.filter;
+          State.visibleLimit = 50;
+          renderWorkspace();
+          return;
+        }
+
+        if (btn.dataset.action === "download-merged") {
+          buildAndDownloadMergedBackup();
+        } else if (btn.dataset.action === "export-csv") {
+          exportDiffCsv();
+        }
+      });
+
+      // Initial render
+      applyLanguage();
+    });
+  </script>
+</body>
+</html>
